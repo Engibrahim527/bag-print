@@ -84,7 +84,7 @@ class ScreensTest {
         serve("/a.apk") { apk }
         srv.start()
         try {
-            Updater.base = "http://127.0.0.1:${srv.address.port}/"
+            Updater.bases = listOf("http://127.0.0.1:${srv.address.port}/missing/", "http://127.0.0.1:${srv.address.port}/")   // the first has nothing
             assertNull(Updater.check(27)); assertNull(Updater.check(28))
             val r = Updater.check(26)!!; assertEquals("3.4", r.name)
             val f = File.createTempFile("upd", ".apk"); var last = 0

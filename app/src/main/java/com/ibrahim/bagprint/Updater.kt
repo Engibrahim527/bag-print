@@ -14,34 +14,42 @@ import java.net.URL
 import java.security.MessageDigest
 
 /** What version.json, next to the published APK, says about the newest version. */
-class Release(val code: Long, val name: String, val apk: String, val sha256: String, val notes: String)
+class Release(val code: Long, val name: String, val apk: String, val sha256: String, val notes: String, val base: String)
 
 /**
  * Updates the installed app in place. Android itself refuses an APK signed with another key,
  * and the file must also match the checksum in version.json.
  */
 object Updater {
-    var base = "https://raw.githubusercontent.com/Engibrahim527/bag-print-app/main/"
+    /** Where updates may be published; the newest found wins, so either repository can be used. */
+    var bases = listOf("https://raw.githubusercontent.com/Engibrahim527/bag-print/main/apk/", "https://raw.githubusercontent.com/Engibrahim527/bag-print-app/main/")
     const val ACTION = "com.ibrahim.bagprint.INSTALL_STATUS"
 
     fun installedCode(c: Context): Long = c.packageManager.getPackageInfo(c.packageName, 0).let { if (Build.VERSION.SDK_INT >= 28) it.longVersionCode else @Suppress("DEPRECATION") it.versionCode.toLong() }
     fun installedName(c: Context): String = c.packageManager.getPackageInfo(c.packageName, 0).versionName ?: ""
 
-    private fun open(name: String): HttpURLConnection = (URL(base + name).openConnection() as HttpURLConnection).apply {
+    private fun open(url: String): HttpURLConnection = (URL(url).openConnection() as HttpURLConnection).apply {
         connectTimeout = 10_000; readTimeout = 30_000; useCaches = false
         if (responseCode != 200) { disconnect(); throw java.io.IOException("HTTP $responseCode") }
     }
 
     /** The newest version if it is newer than [installed], else null. Call off the main thread. */
     fun check(installed: Long): Release? {
-        val o = JSONObject(open("version.json").inputStream.use { it.readBytes() }.toString(Charsets.UTF_8))
-        val r = Release(o.getLong("code"), o.getString("name"), o.getString("apk"), o.getString("sha256").lowercase(), o.optString("notes", ""))
+        var error: Throwable? = null
+        val found = bases.mapNotNull { b -> try { read(b) } catch (t: Throwable) { error = t; null } }
+        if (found.isEmpty()) throw error ?: java.io.IOException("no source")
+        return found.maxByOrNull { it.code }?.takeIf { it.code > installed }
+    }
+
+    private fun read(base: String): Release {
+        val o = JSONObject(open(base + "version.json").inputStream.use { it.readBytes() }.toString(Charsets.UTF_8))
+        val r = Release(o.getLong("code"), o.getString("name"), o.getString("apk"), o.getString("sha256").lowercase(), o.optString("notes", ""), base)
         require(Regex("[A-Za-z0-9._-]+\\.apk").matches(r.apk)) { "bad file name" }
-        return if (r.code > installed) r else null
+        return r
     }
 
     fun download(r: Release, to: File, progress: (Int) -> Unit) {
-        val con = open(r.apk)
+        val con = open(r.base + r.apk)
         val total = con.contentLength
         val md = MessageDigest.getInstance("SHA-256")
         con.inputStream.use { i -> to.outputStream().use { out ->

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Usage: publish.sh <clone of the public bag-print-app repo> "<what is new>"
+# Usage: publish.sh <folder: apk, or a clone of a public bag-print-app repo> "<what is new>"
 # Copies the signed APK there and writes version.json. Commit and push that repo afterwards.
 set -eo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"; T="${TOOLS:-/home/user/tools}"; APK="$ROOT/build/bag-print.apk"
