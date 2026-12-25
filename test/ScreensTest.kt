@@ -73,4 +73,25 @@ class ScreensTest {
         // one page is untouched
         val one = Templates.make(Templates.list[0], 20f, 25f, false); assertEquals(1, one.pages.size); save(Exporter.thumbnail(one, 600), "one")
     }
+
+    @Test fun update() {
+        val apk = ByteArray(300_000) { (it % 251).toByte() }
+        val sha = java.security.MessageDigest.getInstance("SHA-256").digest(apk).joinToString("") { "%02x".format(it) }
+        var hash = sha
+        val srv = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
+        fun serve(p: String, b: () -> ByteArray) { srv.createContext(p) { x -> val d = b(); x.sendResponseHeaders(200, d.size.toLong()); x.responseBody.use { it.write(d) } } }
+        serve("/version.json") { "{\"code\":27,\"name\":\"3.4\",\"apk\":\"a.apk\",\"sha256\":\"$hash\"}".toByteArray() }
+        serve("/a.apk") { apk }
+        srv.start()
+        try {
+            Updater.base = "http://127.0.0.1:${srv.address.port}/"
+            assertNull(Updater.check(27)); assertNull(Updater.check(28))
+            val r = Updater.check(26)!!; assertEquals("3.4", r.name)
+            val f = File.createTempFile("upd", ".apk"); var last = 0
+            Updater.download(r, f) { last = it }; assertArrayEquals(apk, f.readBytes()); assertEquals(100, last)
+            hash = "00" + sha.drop(2)
+            try { Updater.download(Updater.check(26)!!, f) {}; fail("a damaged file was accepted") } catch (e: java.io.IOException) { }
+            assertFalse(f.exists())
+        } finally { srv.stop(0) }
+    }
 }

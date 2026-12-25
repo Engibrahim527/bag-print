@@ -12,4 +12,4 @@ P
 CP="$ROOT/build/classes:$T/lib/kotlin-stdlib.jar:$T/lib/qrcodegen.jar:$(ls "$R"/libs/*.jar | grep -v kotlin-stdlib | tr '\n' ':')"
 java -Dfile.encoding=UTF-8 -cp "$T/kc/*" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-reflect -no-stdlib -nowarn -jvm-target 1.8 \
   -classpath "$T/sdk/platforms/android-35/android.jar:$CP" -d "$O" "$ROOT/test/ScreensTest.kt"
-SHOTS="$ROOT/build/shots" java -Xmx2g --add-opens=java.base/java.io=ALL-UNNAMED --add-opens=java.base/java.lang=ALL-UNNAMED --add-opens=java.base/java.util=ALL-UNNAMED -Drobolectric.offline=true -Drobolectric.dependency.dir="$R/aj" -cp "$O:$CP$T/sdk/platforms/android-35/android.jar" org.junit.runner.JUnitCore com.ibrahim.bagprint.ScreensTest
+SHOTS="$ROOT/build/shots" java --add-modules=jdk.httpserver -Xmx2g --add-opens=java.base/java.io=ALL-UNNAMED --add-opens=java.base/java.lang=ALL-UNNAMED --add-opens=java.base/java.util=ALL-UNNAMED -Drobolectric.offline=true -Drobolectric.dependency.dir="$R/aj" -cp "$O:$CP$T/sdk/platforms/android-35/android.jar" org.junit.runner.JUnitCore com.ibrahim.bagprint.ScreensTest

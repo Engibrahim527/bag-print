@@ -72,6 +72,55 @@ class MainActivity : Activity() {
         committed = design.toJson().toString()
         buildUi()
         refreshAll()
+        if (savedInstanceState == null) checkUpdate(false)
+    }
+
+    // ------------------------------------------------------------ updates
+    /** [asked]: the user pressed the button, so say so when there is nothing new or no connection. */
+    private fun checkUpdate(asked: Boolean) {
+        val code = Updater.installedCode(this)
+        Thread {
+            val r = try { Updater.check(code) } catch (t: Throwable) { if (asked) main.post { toast("تعذّر فحص التحديثات، تأكد من الإنترنت") }; return@Thread }
+            main.post {
+                if (isFinishing || isDestroyed) return@post
+                if (r == null) { if (asked) toast("عندك أحدث نسخة"); return@post }
+                AlertDialog.Builder(this).setTitle("يوجد تحديث: النسخة ${r.name}")
+                    .setMessage((if (r.notes.isBlank()) "" else r.notes + "\n\n") + "تصاميمك تبقى كما هي.")
+                    .setPositiveButton("تحديث الآن") { _, _ -> startUpdate(r) }
+                    .setNegativeButton("لاحقاً", null).show()
+            }
+        }.start()
+    }
+
+    private fun startUpdate(r: Release) {
+        if (!packageManager.canRequestPackageInstalls()) {
+            updateWaiting = r
+            toast("فعّل السماح لهذا التطبيق ثم ارجع (مرة واحدة فقط)")
+            try { startActivity(Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))) } catch (_: Throwable) { updateWaiting = null; toast("اسمح بتثبيت التطبيقات من إعدادات الهاتف") }
+            return
+        }
+        Storage.saveCurrent(design)
+        val msg = TextView(this).apply { text = "جاري تنزيل التحديث..."; textSize = 15f; setPadding(dpi(20f), dpi(16f), dpi(20f), dpi(16f)) }
+        val dlg = AlertDialog.Builder(this).setTitle("تحديث").setView(msg).setCancelable(false).show()
+        Thread {
+            var err: String? = null
+            try {
+                val f = File(cacheDir, "update.apk")
+                Updater.download(r, f) { p -> main.post { msg.text = "جاري تنزيل التحديث... $p%" } }
+                main.post { msg.text = "جاري التثبيت..." }
+                Updater.install(this, f)
+                f.delete()
+            } catch (t: Throwable) { err = t.message ?: t.toString() }
+            main.post { if (!isDestroyed) dlg.dismiss(); err?.let { toast("لم يكتمل التحديث: $it") } }
+        }.start()
+    }
+
+    private var updateWaiting: Release? = null
+    override fun onResume() {
+        super.onResume()
+        val r = updateWaiting ?: return
+        updateWaiting = null
+        if (packageManager.canRequestPackageInstalls()) startUpdate(r)
     }
 
     override fun onPause() {
@@ -292,6 +341,7 @@ class MainActivity : Activity() {
         p.colors("لون الكيس (للمعاينة فقط، لا يُطبع)", { design.bagColor }, { design.bagColor = it }, { dv.invalidate(); noteChange() }, Palette.bags)
 
         orderList()
+        p.buttons("🔄 فحص التحديثات (النسخة ${Updater.installedName(this)})" to { checkUpdate(true) }, perRow = 1)
         p.primaryButton("➕ إضافة عنصر") { addDialog() }
         p.buttons("✨ تصاميم أخرى بنفس المعلومات" to { gallery(infoFromDesign(), design.autoSeed + 1) }, "✏️ تعديل المعلومات وتصميم تلقائي" to { autoForm(infoFromDesign()) }, perRow = 1)
 
