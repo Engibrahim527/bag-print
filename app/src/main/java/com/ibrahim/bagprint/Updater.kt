@@ -25,6 +25,11 @@ object Updater {
     var bases = listOf("https://raw.githubusercontent.com/Engibrahim527/bag-print/main/apk/", "https://raw.githubusercontent.com/Engibrahim527/bag-print-app/main/")
     const val ACTION = "com.ibrahim.bagprint.INSTALL_STATUS"
 
+    /** When to look for an update by itself again (elapsed time): the app often stays open for days, so starting it is not enough. */
+    @Volatile var nextCheck = 0L
+    const val EVERY = 10 * 60_000L
+    const val AFTER_LATER = 6 * 60 * 60_000L
+
     fun installedCode(c: Context): Long = c.packageManager.getPackageInfo(c.packageName, 0).let { if (Build.VERSION.SDK_INT >= 28) it.longVersionCode else @Suppress("DEPRECATION") it.versionCode.toLong() }
     fun installedName(c: Context): String = c.packageManager.getPackageInfo(c.packageName, 0).versionName ?: ""
 

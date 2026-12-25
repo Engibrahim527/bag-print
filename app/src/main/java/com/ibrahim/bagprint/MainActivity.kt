@@ -76,22 +76,25 @@ class MainActivity : Activity() {
         committed = design.toJson().toString()
         buildUi()
         refreshAll()
-        if (savedInstanceState == null) checkUpdate(false)
     }
 
     // ------------------------------------------------------------ updates
     /** [asked]: the user pressed the button, so say so when there is nothing new or no connection. */
     private fun checkUpdate(asked: Boolean) {
+        val clock = android.os.SystemClock.elapsedRealtime()
+        if (!asked && (clock < Updater.nextCheck || updateDialog?.isShowing == true)) return
+        Updater.nextCheck = clock + Updater.EVERY
         val code = Updater.installedCode(this)
         Thread {
-            val r = try { Updater.check(code) } catch (t: Throwable) { if (asked) main.post { toast("تعذّر فحص التحديثات، تأكد من الإنترنت") }; return@Thread }
+            val r = try { Updater.check(code) } catch (t: Throwable) { Updater.nextCheck = 0L; if (asked) main.post { toast("تعذّر فحص التحديثات، تأكد من الإنترنت") }; return@Thread }
             main.post {
                 if (isFinishing || isDestroyed) return@post
                 if (r == null) { if (asked) toast("عندك أحدث نسخة"); return@post }
-                AlertDialog.Builder(this).setTitle("يوجد تحديث: النسخة ${r.name}")
+                if (updateDialog?.isShowing == true) return@post
+                updateDialog = AlertDialog.Builder(this).setTitle("يوجد تحديث: النسخة ${r.name}")
                     .setMessage((if (r.notes.isBlank()) "" else r.notes + "\n\n") + "تصاميمك تبقى كما هي.")
                     .setPositiveButton("تحديث الآن") { _, _ -> startUpdate(r) }
-                    .setNegativeButton("لاحقاً", null).show()
+                    .setNegativeButton("لاحقاً") { _, _ -> Updater.nextCheck = android.os.SystemClock.elapsedRealtime() + Updater.AFTER_LATER }.show()
             }
         }.start()
     }
@@ -112,6 +115,7 @@ class MainActivity : Activity() {
                 val f = File(cacheDir, "update.apk")
                 Updater.download(r, f) { p -> main.post { msg.text = "جاري تنزيل التحديث... $p%" } }
                 main.post { msg.text = "جاري التثبيت..." }
+                Updater.nextCheck = android.os.SystemClock.elapsedRealtime() + Updater.EVERY
                 Updater.install(this, f)
                 f.delete()
             } catch (t: Throwable) { err = t.message ?: t.toString() }
@@ -120,9 +124,10 @@ class MainActivity : Activity() {
     }
 
     private var updateWaiting: Release? = null
+    private var updateDialog: AlertDialog? = null
     override fun onResume() {
         super.onResume()
-        val r = updateWaiting ?: return
+        val r = updateWaiting ?: return checkUpdate(false)
         updateWaiting = null
         if (packageManager.canRequestPackageInstalls()) startUpdate(r)
     }
