@@ -74,6 +74,10 @@ abstract class Element(var id: String = newId()) {
                 "line" -> LineEl()
                 "frame" -> FrameEl()
                 "qr" -> QrEl()
+                "orn" -> OrnEl()
+                "art" -> ArtEl()
+                "pat" -> PatternEl()
+                "badge" -> BadgeEl()
                 else -> TextEl()
             }
             e.id = o.optString("id", newId())
@@ -103,6 +107,10 @@ class TextEl : Element() {
     var iconFirstOnly = false // icons only beside the first line (e.g. the location pin of a two-line address)
     var name = ""
     var decoration = 0
+    var warp = 0             // see TextArt.warps
+    var warpAmount = 0.35f
+    var kashida = 0          // joints lengthened when drawn; the text itself stays as typed
+    var interlock = false    // words and lines set into each other
 
     override val type = "text"
     override fun label() = name.ifBlank { text.lineSequence().firstOrNull()?.take(14)?.ifBlank { "نص" } ?: "نص" }
@@ -115,7 +123,7 @@ class TextEl : Element() {
         paint.textSize = sizeMm
         if (letterSpacing != 0f) paint.letterSpacing = letterSpacing
         val fm = paint.fontMetrics
-        val lines = text.split('\n')
+        val lines = TextArt.kashida(text, kashida).split('\n')
         val lineH = (fm.descent - fm.ascent) * lineSpacing
         val iconList = icons.mapNotNull { IconLib.byId(it) }
         val iconSize = sizeMm * 0.82f * iconScale
@@ -160,6 +168,10 @@ class TextEl : Element() {
                 }
             }
         }
+        if (interlock && iconList.isEmpty() && text.isNotBlank()) {
+            val tight = TextArt.interlock(paint, lines, sizeMm * 0.07f); val tb = TextArt.bounds(tight)
+            all.reset(); all.addPath(tight, -tb.centerX(), -tb.centerY())
+        }
         var outPath = all
         if (boldMm > 0.001f) {
             val sp = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -172,6 +184,7 @@ class TextEl : Element() {
             outPath = dst
         }
         outPath.fillType = Path.FillType.WINDING
+        if (warp > 0) outPath = TextArt.warp(outPath, warp, warpAmount)
         if (decoration > 0) {
             val ink = RectF(); outPath.computeBounds(ink, true)
             if (!ink.isEmpty) outPath = Deco.decorateText(decoration, outPath, ink, sizeMm)
@@ -188,6 +201,9 @@ class TextEl : Element() {
         o.put("bold", boldMm.toDouble()); o.put("icons", JSONArray(icons)); o.put("iconSide", iconSide); o.put("iconFirst", iconFirstOnly)
         o.put("iconScale", iconScale.toDouble()); o.put("name", name); o.put("deco", decoration)
         if (iconGapScale != 0.18f) o.put("igap", iconGapScale.toDouble())
+        if (warp > 0) { o.put("warp", warp); o.put("warpk", warpAmount.toDouble()) }
+        if (kashida > 0) o.put("kash", kashida)
+        if (interlock) o.put("lock", true)
     }
 
     override fun readExtra(o: JSONObject) {
@@ -199,6 +215,7 @@ class TextEl : Element() {
         iconSide = o.optInt("iconSide", 0); iconScale = o.optDouble("iconScale", 1.0).toFloat(); name = o.optString("name", ""); decoration = o.optInt("deco", 0)
         iconFirstOnly = o.optBoolean("iconFirst", icons == listOf("location"))
         iconGapScale = o.optDouble("igap", 0.18).toFloat()
+        warp = o.optInt("warp", 0); warpAmount = o.optDouble("warpk", 0.35).toFloat(); kashida = o.optInt("kash", 0); interlock = o.optBoolean("lock", false)
     }
 }
 
@@ -951,13 +968,17 @@ object Layout {
     /** Logo and brand name stay on face 1; everything else moves to face 2 (like the print shop's files). */
     fun splitFaces(d: Design) {
         val first = d.pages[0]
+        // the background pattern and the page frame go on both sheets
+        val back = first.filter { it.isBackdrop(d.widthMm) }; first.removeAll(back.toSet())
         val order = first.sortedBy { it.pageBounds().top }
-        val keep = order.filter { it is LogoEl || (it is TextEl && it.name == "اسم البراند") }.ifEmpty { order.take((order.size + 1) / 2) }
+        val keep = order.filter { it is LogoEl || it is BadgeEl || (it is TextEl && it.name == "اسم البراند") }.ifEmpty { order.take((order.size + 1) / 2) }
         val second = ArrayList<Element>(order.filter { it !in keep })
         likePrintShop(first, second)
         first.removeAll(second.toSet())
         while (d.pages.size > 1) d.pages.removeAt(d.pages.size - 1)
         d.pages.add(second)
+        first.addAll(0, back); second.addAll(0, back.map { it.copy() })
+        fitBackdrops(d)
     }
 
     /** Sheet 1: the shop name on top, the logo or picture under it. Sheet 2: the description in a rounded frame above the contacts. */
@@ -983,9 +1004,33 @@ object Layout {
         if (d.pages.size < 2) return
         val first = d.pages[0]
         val bottom = d.pageH(0)
-        for (pi in 1 until d.pages.size) for (e in d.pages[pi]) { e.cy += bottom; first.add(e) }
+        for (pi in 1 until d.pages.size) for (e in d.pages[pi]) { if (e.isBackdrop(d.widthMm) && first.any { it.javaClass == e.javaClass && it.isBackdrop(d.widthMm) }) continue; e.cy += bottom; first.add(e) }
         while (d.pages.size > 1) d.pages.removeAt(d.pages.size - 1)
         d.page = 0
+        fitBackdrops(d)
+    }
+
+    /** Patterns cover their page; ornament frames go around it. */
+    fun fitBackdrops(d: Design) = d.pages.forEachIndexed { i, pg ->
+        for (e in pg) {
+            val h = d.pageH(i)
+            if (e is PatternEl) { e.wMm = d.widthMm; e.hMm = h; e.rot = 0f }
+            else if (e is OrnEl && e.isBackdrop(d.widthMm)) { val m = d.marginMm * 0.6f; e.wMm = d.widthMm - 2 * m; e.hMm = h - 2 * m; e.rot = 0f }
+            else continue
+            e.cx = d.widthMm / 2; e.cy = h / 2; e.invalidate()
+        }
+    }
+
+    /** The free area inside the page's frame, if it has one. */
+    fun freeArea(d: Design): RectF {
+        val a = RectF(d.marginMm, d.marginMm, d.widthMm - d.marginMm, d.heightMm - d.marginMm)
+        for (e in d.elements) if (!e.hidden && e !is PatternEl && e.isBackdrop(d.widthMm)) {
+            val b = e.pageBounds(); val s = minOf(b.width(), b.height())
+            b.inset(s * (if (e is OrnEl) 0.105f else 0.04f), s * (if (e is OrnEl) 0.105f else 0.04f))
+            if (e is OrnEl && e.kind == 2) b.top += b.height() * 0.2f
+            if (!a.intersect(b)) a.set(b)
+        }
+        return a
     }
 
     /** New face width and height; every page keeps its share of the face, its elements scaled about its centre. */
@@ -1003,6 +1048,7 @@ object Layout {
         }
         d.widthMm = wMm; d.faceHMm = faceHMm
         d.marginMm = d.marginMm.coerceAtMost(minOf(wMm, d.pageH(0), d.pageH(d.pages.size - 1)) / 4f)
+        fitBackdrops(d)
     }
 
     /** Changes how much of the face page 1 takes, keeping each page's elements in place relative to its centre. */
@@ -1015,6 +1061,7 @@ object Layout {
             val f = minOf(1f, nh / oh)
             for (e in d.pages[i]) { e.scaleBy(f); e.cy = nh / 2 + (e.cy - oh / 2) * f; e.cx = d.widthMm / 2 + (e.cx - d.widthMm / 2) * f; e.invalidate() }
         }
+        fitBackdrops(d)
     }
 
     /** Arranges every face (autoArrange works on the current face). Two sheets are filled, like the print shop's files. */
@@ -1052,12 +1099,12 @@ object Layout {
 
     /** Lays out [els] on the current sheet; returns the brand name's final size (0 if none). */
     private fun fillOnce(d: Design, els: List<Element>): Float {
-        val items = els.filter { !it.hidden && !(it is FrameEl && !it.filled && it.wMm >= d.widthMm * 0.6f) }.sortedBy { it.pageBounds().centerY() }
+        val items = els.filter { !it.hidden && !it.isBackdrop(d.widthMm) }.sortedBy { it.pageBounds().centerY() }
         if (items.isEmpty()) return 0f
         // the print shop's sheets go almost to the edge
         d.marginMm = minOf(d.marginMm, 4f)
-        val m = d.marginMm
-        val availW = d.widthMm - 2 * m; val availH = d.heightMm - 2 * m
+        val area = freeArea(d)
+        val availW = area.width(); val availH = area.height()
         for (e in items) {
             e.invalidate()
             when (e) {
@@ -1075,7 +1122,7 @@ object Layout {
             for (e in items) if (e !is LineEl) { e.scaleBy(f); e.invalidate() }
             for (e in items) if (e is LineEl) { e.lengthMm = minOf(e.lengthMm, availW * 0.8f); e.invalidate() }
         }
-        var y = (d.heightMm - total()) / 2f
+        var y = area.centerY() - total() / 2f
         for (e in items) {
             val b = e.pageBounds()
             e.cy += y - b.top; e.cx += d.widthMm / 2f - b.centerX(); e.invalidate()
@@ -1085,10 +1132,11 @@ object Layout {
     }
 
     fun autoArrange(d: Design) {
-        val els = d.elements.filter { !it.hidden }.sortedBy { it.cy }
+        val els = d.elements.filter { !it.hidden && !it.isBackdrop(d.widthMm) }.sortedBy { it.cy }
         if (els.isEmpty()) return
-        val avail = d.heightMm - 2 * d.marginMm
-        val availW = d.widthMm - 2 * d.marginMm
+        val area = freeArea(d)
+        val avail = area.height()
+        val availW = area.width()
         // Shrink anything wider than the safe area.
         for (e in els) {
             val w = e.pageBounds().width()
@@ -1101,7 +1149,7 @@ object Layout {
             if (f > 0) els.forEach { it.scaleBy(f); it.invalidate() }
             total = els.sumOf { it.pageBounds().height().toDouble() }.toFloat() + gap * (els.size - 1)
         }
-        var y = (d.heightMm - total) / 2f
+        var y = area.centerY() - total / 2f
         for (e in els) {
             val b = e.pageBounds()
             val offY = b.centerY() - e.cy

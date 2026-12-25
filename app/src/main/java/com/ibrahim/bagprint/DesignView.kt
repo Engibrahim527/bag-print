@@ -8,10 +8,12 @@ import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.RectF
 import android.view.GestureDetector
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.View
 import kotlin.math.abs
+import kotlin.math.hypot
 
 /** Shows the design page and lets the user select, drag and pinch-resize elements. */
 class DesignView(ctx: Context) : View(ctx) {
@@ -31,10 +33,16 @@ class DesignView(ctx: Context) : View(ctx) {
     private var panY = 0f
     private val view = Matrix()
     private val inv = Matrix()
-    private var guideX = false
-    private var guideY = false
+    /** A line the dragged element is caught on: upright at [at] or level at [at], from [a] to [b]. */
+    private class Guide(val at: Float, val a: Float, val b: Float)
+    private var guideX: Guide? = null
+    private var guideY: Guide? = null
+    /** Lets elements catch on the page's and each other's lines. */
+    var smart = true
+    /** A tap without dragging, on an element or on the empty page. */
+    var onTap: (Element?) -> Unit = {}
 
-    private val bgPaint = Paint().apply { color = 0xFFE3E1DC.toInt() }
+    private val bgPaint = Paint().apply { color = Theme.canvas }
     private val shadow = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x33000000 }
     private val page = Paint(Paint.ANTI_ALIAS_FLAG)
     private val sel = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = 0xFF1E88E5.toInt() }
@@ -93,8 +101,8 @@ class DesignView(ctx: Context) : View(ctx) {
             c.restore()
         }
         guide.strokeWidth = dp(1.2f) / s
-        if (guideX) c.drawLine(W / 2, -H * 0.05f, W / 2, H * 1.05f, guide)
-        if (guideY) c.drawLine(-W * 0.05f, H / 2, W * 1.05f, H / 2, guide)
+        guideX?.let { c.drawLine(it.at, it.a, it.at, it.b, guide) }
+        guideY?.let { c.drawLine(it.a, it.at, it.b, it.at, guide) }
         c.restore()
     }
 
@@ -116,11 +124,14 @@ class DesignView(ctx: Context) : View(ctx) {
         val p = pageCoords(x, y)
         val tol = dp(10f) / scale()
         for (e in design.elements.asReversed()) {
-            if (e.hidden) continue
+            if (e.hidden || e is PatternEl) continue
             val m = Matrix(); e.matrix().invert(m)
             val q = floatArrayOf(p[0], p[1]); m.mapPoints(q)
             val b = RectF(e.geo().bounds); b.inset(-tol, -tol)
-            if (b.contains(q[0], q[1])) return e
+            if (!b.contains(q[0], q[1])) continue
+            // a frame around the page is taken by its edge, so the middle stays free
+            if (e.isBackdrop(design.widthMm)) { val k = maxOf(minOf(b.width(), b.height()) * 0.1f, tol * 1.5f); b.inset(k, k); if (b.contains(q[0], q[1])) continue }
+            return e
         }
         return null
     }
@@ -145,6 +156,37 @@ class DesignView(ctx: Context) : View(ctx) {
         }
     })
 
+    private var moved = false
+    private var downSel: Element? = null
+
+    /**
+     * Where [e] should sit when dragged to [nx], [ny]: its edges and centre are drawn to the page centre, the margins,
+     * and the edges and centres of the other elements. Sets the lines to show and ticks when a new one is caught.
+     */
+    private fun caught(e: Element, nx: Float, ny: Float, snap: Float): FloatArray {
+        val b = RectF(e.pageBounds()); b.offset(nx - e.cx, ny - e.cy)
+        val W = design.widthMm; val H = design.heightMm; val m = design.marginMm
+        val others = design.elements.filter { it !== e && !it.hidden && !it.isBackdrop(W) }.map { it.pageBounds() }
+        val big = e.isBackdrop(W)
+        // position, extent of the line it belongs to, and how much it is preferred
+        fun best(own: FloatArray, page: List<Float>, around: List<FloatArray>): Pair<Float, Guide>? {
+            var bd = snap; var res: Pair<Float, FloatArray>? = null
+            fun tryAt(v: Float, i: Int, line: FloatArray, like: Float) { val d = abs(v - own[i]) * like; if (d < bd) { bd = d; res = Pair(v - own[i], floatArrayOf(v, line[0], line[1])) } }
+            val whole = floatArrayOf(-1e6f, 1e6f)
+            tryAt(page[0], 1, whole, 0.7f); tryAt(page[1], 0, whole, 1f); tryAt(page[2], 2, whole, 1f)
+            if (!big) for (o in around) { tryAt(o[1], 1, floatArrayOf(o[3], o[4]), 0.9f); for (i in intArrayOf(0, 2)) for (k in intArrayOf(0, 2)) tryAt(o[k], i, floatArrayOf(o[3], o[4]), 1f) }
+            return res?.let { (d, g) -> Pair(d, Guide(g[0], g[1], g[2])) }
+        }
+        val gx = best(floatArrayOf(b.left, b.centerX(), b.right), listOf(W / 2, m, W - m), others.map { floatArrayOf(it.left, it.centerX(), it.right, it.top, it.bottom) })
+        val gy = best(floatArrayOf(b.top, b.centerY(), b.bottom), listOf(H / 2, m, H - m), others.map { floatArrayOf(it.top, it.centerY(), it.bottom, it.left, it.right) })
+        // draw from the far end of one to the far end of the other
+        val x = gx?.let { (_, g) -> if (g.a < -1e5f) Guide(g.at, -H * 0.04f, H * 1.04f) else Guide(g.at, minOf(g.a, b.top), maxOf(g.b, b.bottom)) }
+        val y = gy?.let { (_, g) -> if (g.a < -1e5f) Guide(g.at, -W * 0.04f, W * 1.04f) else Guide(g.at, minOf(g.a, b.left), maxOf(g.b, b.right)) }
+        if ((x != null && x.at != guideX?.at) || (y != null && y.at != guideY?.at)) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        guideX = x; guideY = y
+        return floatArrayOf(nx + (gx?.first ?: 0f), ny + (gy?.first ?: 0f))
+    }
+
     private fun beginEdit() { if (!editing) { editing = true; onEditStart() } }
 
     override fun onTouchEvent(ev: MotionEvent): Boolean {
@@ -160,11 +202,12 @@ class DesignView(ctx: Context) : View(ctx) {
                 dragging = h
                 panning = h == null
                 scaling = false
-                accDx = 0f; accDy = 0f
+                accDx = 0f; accDy = 0f; moved = false; downSel = h
                 h?.let { startCx = it.cx; startCy = it.cy }
                 invalidate()
             }
             MotionEvent.ACTION_MOVE -> {
+                if (ev.pointerCount > 1 || scaling || hypot(ev.x - lastX, ev.y - lastY) > dp(3f) || abs(accDx) + abs(accDy) > dp(4f) / scale()) moved = true
                 if (ev.pointerCount > 1 || scaling) { lastX = ev.x; lastY = ev.y; return true }
                 val dx = ev.x - lastX; val dy = ev.y - lastY
                 lastX = ev.x; lastY = ev.y
@@ -175,14 +218,7 @@ class DesignView(ctx: Context) : View(ctx) {
                     accDx += v[0]; accDy += v[1]
                     if (abs(accDx) + abs(accDy) > 0.3f) beginEdit()
                     var nx = startCx + accDx; var ny = startCy + accDy
-                    // snap the element's visual centre to the page centre
-                    val b = e.pageBounds()
-                    val offX = b.centerX() - e.cx; val offY = b.centerY() - e.cy
-                    val snap = dp(8f) / s
-                    guideX = abs(nx + offX - design.widthMm / 2) < snap
-                    guideY = abs(ny + offY - design.heightMm / 2) < snap
-                    if (guideX) nx = design.widthMm / 2 - offX
-                    if (guideY) ny = design.heightMm / 2 - offY
+                    if (smart) { val c = caught(e, nx, ny, dp(7f) / s); nx = c[0]; ny = c[1] }
                     e.cx = nx; e.cy = ny
                     invalidate()
                 } else if (panning && zoom > 1f) {
@@ -191,8 +227,9 @@ class DesignView(ctx: Context) : View(ctx) {
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 dragging = null; panning = false
-                guideX = false; guideY = false
+                guideX = null; guideY = null
                 if (editing) { editing = false; onEditEnd() }
+                if (!moved && ev.actionMasked == MotionEvent.ACTION_UP) onTap(downSel)
                 invalidate()
             }
         }

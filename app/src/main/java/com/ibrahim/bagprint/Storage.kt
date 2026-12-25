@@ -45,7 +45,7 @@ class ShareProvider : ContentProvider() {
         const val AUTH = "com.ibrahim.bagprint.v32.share"
         fun uriFor(f: File): Uri = Uri.parse("content://$AUTH/" + Uri.encode(f.name))
         fun mime(name: String) = when (name.substringAfterLast('.').lowercase()) {
-            "png" -> "image/png"; "svg" -> "image/svg+xml"; "pdf" -> "application/pdf"; else -> "application/octet-stream"
+            "png" -> "image/png"; "svg" -> "image/svg+xml"; "pdf" -> "application/pdf"; "jpg" -> "image/jpeg"; "mp4" -> "video/mp4"; else -> "application/octet-stream"
         }
     }
 

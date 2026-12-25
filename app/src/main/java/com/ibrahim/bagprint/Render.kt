@@ -93,8 +93,12 @@ object Renderer {
 
     private val dstOut = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_OUT)
 
+    /** Lets the background pattern see the elements it must keep clear of. Call before reading geometry. */
+    fun prepare(els: List<Element>) { for (e in els) if (e is PatternEl) e.prepare(els) }
+
     /** Draws a page's elements. Knocked-out elements cut through what is under them, so they draw inside a layer. */
     fun drawPage(canvas: Canvas, els: List<Element>, export: Boolean, invert: Boolean = false, mono: Boolean = false) {
+        prepare(els)
         if (els.none { it.knockout && !it.hidden }) { for (e in els) drawElement(canvas, e, export, invert, mono); return }
         val sc = canvas.saveLayer(null, null)
         for (e in els) drawElement(canvas, e, export, invert, mono)
@@ -244,6 +248,7 @@ object Exporter {
         Renderer.bgColor(d, o)?.let { sb.append("<rect x=\"0\" y=\"0\" width=\"${SvgNum.f(pw)}\" height=\"${SvgNum.f(ph)}\" fill=\"${hex(it)}\"/>\n") }
         val pm = Renderer.pageMatrix(d, o, false)
         val els = d.pages[pageIndex]
+        Renderer.prepare(els)
         for ((ei, e) in els.withIndex()) {
             if (e.hidden || e.knockout) continue
             val knock = Renderer.knockAfter(els, ei)

@@ -70,6 +70,7 @@ object PdfWriter {
             }
             val pm = Renderer.pageMatrix(d, o, true)
             val els = d.pages[pi]
+            Renderer.prepare(els)
             for ((ei, e) in els.withIndex()) {
                 if (e.hidden || e.knockout) continue
                 val knock = Renderer.knockAfter(els, ei)

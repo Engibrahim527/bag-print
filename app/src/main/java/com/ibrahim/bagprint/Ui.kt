@@ -27,13 +27,63 @@ import android.widget.TextView
 import java.util.Locale
 
 object Theme {
-    const val primary = 0xFF00695C.toInt()
-    const val primaryDark = 0xFF004D40.toInt()
-    const val accent = 0xFFFF8F00.toInt()
-    const val text = 0xFF212121.toInt()
-    const val sub = 0xFF616161.toInt()
-    const val chipBg = 0xFFE0F2F1.toInt()
-    const val panelBg = 0xFFFAFAFA.toInt()
+    var dark = false; private set
+    var primary = 0; private set
+    /** Text and icons in the brand colour. */
+    var primaryDark = 0; private set
+    val accent = 0xFFFF8F00.toInt()
+    var text = 0; private set
+    var sub = 0; private set
+    var chipBg = 0; private set
+    var panelBg = 0; private set
+    /** Bars, sheets and small buttons on top of [panelBg]. */
+    var card = 0; private set
+    /** Around the page in the design area. */
+    var canvas = 0; private set
+    var line = 0; private set
+
+    init { use(false) }
+
+    fun use(night: Boolean) {
+        dark = night
+        fun c(light: Long, dark: Long) = (if (night) dark else light).toInt()
+        primary = c(0xFF00695C, 0xFF00897B); primaryDark = c(0xFF004D40, 0xFF9FE0D6)
+        text = c(0xFF1E2628, 0xFFE8ECEC); sub = c(0xFF5E6A6D, 0xFFA3AFB1)
+        chipBg = c(0xFFE2F1EF, 0xFF24393A); panelBg = c(0xFFF7F9F9, 0xFF14191B); card = c(0xFFFFFFFF, 0xFF1D2426)
+        canvas = c(0xFFE4E7E7, 0xFF0C1011); line = c(0xFFDCE3E3, 0xFF2F3A3C)
+    }
+}
+
+/** One drawing from the icon set as a drawable. */
+class Ico(private val shape: VShape, private val color: Int, private val size: Int) : android.graphics.drawable.Drawable() {
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = this@Ico.color }
+    override fun draw(c: Canvas) {
+        val b = bounds; val s = minOf(b.width(), b.height()) / 24f
+        val m = Matrix(); m.setScale(s, s); m.postTranslate(b.exactCenterX() - 12 * s, b.exactCenterY() - 12 * s)
+        c.drawPath(shape.toPath(m).apply { fillType = android.graphics.Path.FillType.WINDING }, p)
+    }
+    override fun getIntrinsicWidth() = size
+    override fun getIntrinsicHeight() = size
+    override fun setAlpha(a: Int) { p.alpha = a }
+    override fun setColorFilter(f: android.graphics.ColorFilter?) { p.colorFilter = f }
+    @Deprecated("Deprecated in Java") override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
+}
+
+/** A background that answers a touch with a ripple. */
+fun touchBg(color: Int, radius: Float) = android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(if (Theme.dark) 0x33FFFFFF else 0x22000000), roundBg(color, radius), roundBg(Color.WHITE, radius))
+
+/** A small picture of an element that does not exist yet; made in the background. */
+class Thumb(ctx: Context, private val color: Int, private val make: () -> Element) : View(ctx) {
+    companion object { private val worker = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "thumbs").apply { isDaemon = true } } }
+    private var path: android.graphics.Path? = null
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    init { worker.execute { val g = try { make().geo() } catch (t: Throwable) { null }; val q = (g?.ops?.firstOrNull() as? Op.Fill)?.path; if (q != null) post { path = q; invalidate() } } }
+    override fun onDraw(c: Canvas) {
+        val q = path ?: return
+        val b = android.graphics.RectF(); q.computeBounds(b, true); if (b.isEmpty) return
+        val s = minOf(width * 0.86f / b.width(), height * 0.86f / b.height())
+        p.color = color; c.translate(width / 2f, height / 2f); c.scale(s, s); c.translate(-b.centerX(), -b.centerY()); c.drawPath(q, p)
+    }
 }
 
 fun Context.dp(v: Float) = (v * resources.displayMetrics.density)
@@ -51,7 +101,7 @@ fun fmt(v: Float, dec: Int = 1): String {
 
 /** Small square that draws one icon from the icon library. */
 class IconView(ctx: Context, val icon: IconLib.Icon) : View(ctx) {
-    var tint = Color.BLACK
+    var tint = Theme.text
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     override fun onDraw(c: Canvas) {
         val s = minOf(width, height) * 0.8f / 24f
@@ -59,6 +109,12 @@ class IconView(ctx: Context, val icon: IconLib.Icon) : View(ctx) {
         p.color = tint
         c.drawPath(icon.shape.toPath(m), p)
     }
+}
+
+fun tile(ctx: Context, icon: String, t: String, bg: Int, fg: Int, f: () -> Unit) = LinearLayout(ctx).apply {
+    orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; background = touchBg(bg, ctx.dp(14f)); contentDescription = t; setOnClickListener { f() }
+    addView(android.widget.ImageView(ctx).apply { setImageDrawable(Ico(UiIcons.shape(icon), fg, ctx.dpi(24f))) }, LinearLayout.LayoutParams(ctx.dpi(24f), ctx.dpi(24f)))
+    addView(TextView(ctx).apply { text = t; textSize = 11.5f; maxLines = 2; gravity = Gravity.CENTER; setTextColor(fg); setPadding(ctx.dpi(2f), ctx.dpi(4f), ctx.dpi(2f), 0) })
 }
 
 /** Builds the property panel rows. */
@@ -87,7 +143,7 @@ class Panel(val ctx: Context, val box: LinearLayout) {
     fun button(t: String, primary: Boolean = false, onClick: () -> Unit): Button = Button(ctx).apply {
         text = t; isAllCaps = false; textSize = 13.5f
         setTextColor(if (primary) Color.WHITE else Theme.primaryDark)
-        background = roundBg(if (primary) Theme.primary else Theme.chipBg, ctx.dp(10f))
+        background = touchBg(if (primary) Theme.primary else Theme.chipBg, ctx.dp(12f)); stateListAnimator = null
         minHeight = ctx.dpi(40f); minimumHeight = ctx.dpi(40f)
         setPadding(ctx.dpi(10f), 0, ctx.dpi(10f), 0)
         setOnClickListener { onClick() }
@@ -250,6 +306,32 @@ class Panel(val ctx: Context, val box: LinearLayout) {
     }
 
     fun view(v: View) = box.addView(v, lp())
+
+    /** Pictures to choose from, [perRow] in a row. */
+    fun gallery(items: List<Pair<String, () -> Element>>, perRow: Int, cell: Float, current: () -> Int = { -1 }, onPick: (Int) -> Unit) {
+        items.indices.chunked(perRow).forEach { chunk ->
+            val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+            for (i in chunk) {
+                val on = i == current()
+                val c = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; background = touchBg(if (on) Theme.primary else Theme.chipBg, ctx.dp(14f)); setPadding(ctx.dpi(4f), ctx.dpi(6f), ctx.dpi(4f), ctx.dpi(6f)); setOnClickListener { onPick(i) } }
+                c.addView(Thumb(ctx, if (on) Color.WHITE else Theme.text, items[i].second), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ctx.dpi(cell)))
+                c.addView(TextView(ctx).apply { text = items[i].first; textSize = 11.5f; maxLines = 1; gravity = Gravity.CENTER; setTextColor(if (on) Color.WHITE else Theme.text) })
+                row.addView(c, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(ctx.dpi(3f), ctx.dpi(3f), ctx.dpi(3f), ctx.dpi(3f)) })
+            }
+            repeat(perRow - chunk.size) { row.addView(View(ctx), LinearLayout.LayoutParams(0, 1, 1f)) }
+            box.addView(row, lp())
+        }
+    }
+
+    /** Tiles with an icon above a word. */
+    fun tiles(items: List<Triple<String, String, () -> Unit>>, perRow: Int) {
+        items.chunked(perRow).forEach { chunk ->
+            val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+            for ((icon, t, f) in chunk) row.addView(tile(ctx, icon, t, Theme.chipBg, Theme.text, f), LinearLayout.LayoutParams(0, ctx.dpi(76f), 1f).apply { setMargins(ctx.dpi(3f), ctx.dpi(3f), ctx.dpi(3f), ctx.dpi(3f)) })
+            repeat(perRow - chunk.size) { row.addView(View(ctx), LinearLayout.LayoutParams(0, 1, 1f)) }
+            box.addView(row, lp())
+        }
+    }
 }
 
 /** A colour picker for any colour: hue, strength and lightness sliders, or a code like #7B4A2A. */

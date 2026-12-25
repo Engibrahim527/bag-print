@@ -16,11 +16,11 @@ object Mockup {
     val bagTypes = listOf("علاكة بيدين (تيشيرت)", "كيس بفتحة يد", "كيس بمقبض", "كيس مسطح بدون يد")
 
     /** The bag itself always stands upright: the short side is its width. */
-    private fun bagW(d: Design) = minOf(d.faceW, d.faceH)
-    private fun bagH(d: Design) = maxOf(d.faceW, d.faceH)
+    fun bagW(d: Design) = minOf(d.faceW, d.faceH)
+    fun bagH(d: Design) = maxOf(d.faceW, d.faceH)
 
     /** Height of the handle part above the printable body, in mm. */
-    private fun handleH(d: Design) = when (d.bagType) { 0 -> bagW(d) * 0.36f; 2 -> bagW(d) * 0.34f; else -> 0f }
+    fun handleH(d: Design) = when (d.bagType) { 0 -> bagW(d) * 0.36f; 2 -> bagW(d) * 0.34f; else -> 0f }
 
     /** Outline of the bag in mm, body from (0,0) to (W,H); handles go above y=0. */
     fun bagPath(d: Design): Path {
@@ -50,6 +50,28 @@ object Mockup {
         }
         p.fillType = Path.FillType.WINDING
         return p
+    }
+
+    /** Draws the print on the bag face. Canvas in bag millimetres. */
+    fun drawFace(c: Canvas, d: Design) {
+        val BW = bagW(d); val BH = bagH(d)
+        if (d.pages.size > 1) {
+            // two pages: page 1 is the top part of the face, page 2 the bottom part
+            c.translate((BW - d.widthMm) / 2f, (BH - d.faceHMm) / 2f)
+            for (pi in 0..1) {
+                c.save()
+                c.translate(0f, if (pi == 0) 0f else d.pageH(0))
+                Renderer.drawPage(c, d.pages[pi], true)
+                c.restore()
+            }
+        } else if (d.widthMm > d.heightMm) {
+            // a landscape print sits across the upright bag, below the handle cut
+            val top0 = if (d.bagType == 1) BH * 0.09f else BH * 0.04f
+            val ds = minOf(BW * 0.94f / d.widthMm, (BH - top0) * 0.94f / d.heightMm)
+            c.translate((BW - d.widthMm * ds) / 2f, top0 + (BH - top0 - d.heightMm * ds) / 2f)
+            c.scale(ds, ds)
+        }
+        if (d.pages.size == 1) Renderer.drawPage(c, d.pages[0], true)
     }
 
     fun render(d: Design, face: Int, size: Int = 1400): Bitmap {
@@ -100,23 +122,7 @@ object Mockup {
         c.clipPath(screen)
         c.translate(ox, oy)
         c.scale(scale, scale)
-        if (d.pages.size > 1) {
-            // two pages: page 1 is the top part of the face, page 2 the bottom part
-            c.translate((BW - d.widthMm) / 2f, (BH - d.faceHMm) / 2f)
-            for (pi in 0..1) {
-                c.save()
-                c.translate(0f, if (pi == 0) 0f else d.pageH(0))
-                Renderer.drawPage(c, d.pages[pi], true)
-                c.restore()
-            }
-        } else if (d.widthMm > d.heightMm) {
-            // a landscape print sits across the upright bag, below the handle cut
-            val top0 = if (d.bagType == 1) BH * 0.09f else BH * 0.04f
-            val ds = minOf(BW * 0.94f / d.widthMm, (BH - top0) * 0.94f / d.heightMm)
-            c.translate((BW - d.widthMm * ds) / 2f, top0 + (BH - top0 - d.heightMm * ds) / 2f)
-            c.scale(ds, ds)
-        }
-        if (d.pages.size == 1) Renderer.drawPage(c, d.pages[0], true)
+        drawFace(c, d)
         c.restore()
 
         // soft light and shade so it looks like plastic

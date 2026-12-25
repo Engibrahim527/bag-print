@@ -3,7 +3,7 @@
 تطبيق أندرويد (Kotlin) لتصميم طبعات العلاكات (أكياس التسوق) بالعربي.
 
 - الحزمة: `com.ibrahim.bagprint.v32` (تُثبَّت بجانب 3.1)
-- النسخة: 3.4 (versionCode 27)
+- النسخة: 4.0 (versionCode 28)
 - أندرويد: minSdk 26، targetSdk 35
 
 ## الملفات
@@ -21,3 +21,6 @@
 ## نشر تحديث
 
 ارفع رقم النسخة في `AndroidManifest.xml`، ثم ابنِ بنفس المفتاح، ثم `publish.sh apk "الجديد"` وارفع المستودع. التطبيق يقرأ `apk/version.json` من هذا المستودع ما دام عاماً، أو `version.json` من مستودع عام باسم `bag-print-app`.
+
+## الرسومات والأيقونات
+الرسومات الجاهزة وأيقونات الواجهة (`ArtLib.kt`) من [Phosphor Icons](https://phosphoricons.com) برخصة MIT، نصّها في `licenses/phosphor.txt`.
