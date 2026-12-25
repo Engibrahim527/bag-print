@@ -1,25 +1,25 @@
 #!/bin/bash
-# Builds the APK without the Android Gradle plugin: kotlinc -> dx -> aapt2 -> zipalign -> apksigner
-set -e
-T=/home/user/tools
-APP=/home/user/bagprint/app/src/main
-OUT=/home/user/bagprint/build
-rm -rf $OUT && mkdir -p $OUT/classes $OUT/dex $OUT/res
-LIBS=$T/stdlib-dx.jar:$T/qrcodegen-dx.jar
+# Builds the APK without Gradle: kotlinc -> d8 -> aapt2 -> zipalign -> apksigner.
+# TOOLS holds the SDK (sdk/), the Kotlin compiler jars (kc/) and the libraries (lib/).
+# KEYSTORE is the signing key; without it only build/unsigned-aligned.apk is made.
+set -eo pipefail
+ROOT="$(cd "$(dirname "$0")" && pwd)"
+T="${TOOLS:-/home/user/tools}"
+APP="$ROOT/app/src/main"; OUT="$ROOT/build"
+BT="$T/sdk/build-tools/35.0.0"; AJ="$T/sdk/platforms/android-35/android.jar"
+rm -rf "$OUT"; mkdir -p "$OUT/classes" "$OUT/dex"
 echo "== kotlin"
 java -Dfile.encoding=UTF-8 -Xmx3g -cp "$T/kc/*" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-reflect -no-stdlib \
-  -classpath $T/aj/android-all.jar:$LIBS -jvm-target 1.8 -Xlambdas=class -Xsam-conversions=class -Xstring-concat=inline \
-  -nowarn -d $OUT/classes $APP/java 2>&1 | grep -v "JAVA_TOOL_OPTIONS" || true
-test -f $OUT/classes/com/ibrahim/bagprint/MainActivity.class
+  -classpath "$AJ:$T/lib/kotlin-stdlib.jar:$T/lib/qrcodegen.jar" -jvm-target 1.8 -nowarn -d "$OUT/classes" "$APP/java"
 echo "== dex"
-dalvik-exchange --dex --min-sdk-version=26 --output=$OUT/dex/classes.dex $OUT/classes $T/stdlib-dx.jar $T/qrcodegen-dx.jar
+find "$OUT/classes" -name '*.class' > "$OUT/classes.txt"
+"$BT/d8" --release --min-api 26 --lib "$AJ" --output "$OUT/dex" "$T/lib/kotlin-stdlib.jar" "$T/lib/qrcodegen.jar" @"$OUT/classes.txt"
 echo "== resources"
-aapt2 compile --dir $APP/res -o $OUT/res/res.zip
-aapt2 link -o $OUT/base.apk --manifest $APP/AndroidManifest.xml -I /usr/lib/android-sdk/platforms/android-23/android.jar \
-  --min-sdk-version 26 --target-sdk-version 35 -A $APP/assets --no-compress-regex '\.ttf$' $OUT/res/res.zip
-cp $OUT/base.apk $OUT/unsigned.apk
-(cd $OUT/dex && zip -q ../unsigned.apk classes.dex)
-zipalign -f 4 $OUT/unsigned.apk $OUT/aligned.apk
-apksigner sign --ks $T/debug.jks --ks-pass pass:android --out $OUT/bag-print.apk $OUT/aligned.apk 2>&1 | grep -v JAVA_TOOL || true
-apksigner verify $OUT/bag-print.apk 2>&1 | grep -v JAVA_TOOL || true
-ls -la $OUT/bag-print.apk
+"$BT/aapt2" compile --dir "$APP/res" -o "$OUT/res.zip"
+"$BT/aapt2" link -o "$OUT/unsigned.apk" --manifest "$APP/AndroidManifest.xml" -I "$AJ" \
+  --min-sdk-version 26 --target-sdk-version 35 -A "$APP/assets" --no-compress-regex '\.ttf$' "$OUT/res.zip"
+(cd "$OUT/dex" && zip -q ../unsigned.apk classes*.dex)
+"$BT/zipalign" -f 4 "$OUT/unsigned.apk" "$OUT/unsigned-aligned.apk"
+if [ -z "$KEYSTORE" ]; then echo "KEYSTORE not set: unsigned APK only"; exit 0; fi
+"$BT/apksigner" sign --ks "$KEYSTORE" --ks-pass "pass:${KEYSTORE_PASS:-android}" --out "$OUT/bag-print.apk" "$OUT/unsigned-aligned.apk"
+"$BT/apksigner" verify --print-certs "$OUT/bag-print.apk"

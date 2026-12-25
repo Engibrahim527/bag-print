@@ -22,6 +22,9 @@ class DesignView(ctx: Context) : View(ctx) {
     var onEditEnd: () -> Unit = {}
     var onTapPlaceholder: (LogoEl) -> Unit = {}
     var showMargins = true
+    /** Two pages: shows the whole printed sheet (e.g. 20 × 25) with the design turned on it, as in the print file. */
+    var showSheet = true
+    private val onSheet get() = showSheet && design.pages.size > 1
 
     private var zoom = 1f
     private var panX = 0f
@@ -44,26 +47,33 @@ class DesignView(ctx: Context) : View(ctx) {
 
     private fun computeView() {
         val pad = dp(18f)
-        val s = minOf((width - 2 * pad) / design.widthMm, (height - 2 * pad) / design.heightMm).coerceAtLeast(0.01f) * zoom
-        val ox = (width - design.widthMm * s) / 2f + panX
-        val oy = (height - design.heightMm * s) / 2f + panY
-        view.setScale(s, s)
+        val (vw, vh) = if (onSheet) Renderer.trimMm(design) else Pair(design.widthMm, design.heightMm)
+        val s = minOf((width - 2 * pad) / vw, (height - 2 * pad) / vh).coerceAtLeast(0.01f) * zoom
+        viewScale = s
+        val ox = (width - vw * s) / 2f + panX
+        val oy = (height - vh * s) / 2f + panY
+        if (onSheet) view.set(Renderer.sheetMatrix(design)) else view.reset()
+        view.postScale(s, s)
         view.postTranslate(ox, oy)
         view.invert(inv)
     }
 
-    private fun scale(): Float { val v = FloatArray(9); view.getValues(v); return v[0] }
+    private var viewScale = 1f
+    private fun scale() = viewScale
 
     override fun onDraw(c: Canvas) {
         computeView()
         c.drawRect(0f, 0f, width.toFloat(), height.toFloat(), bgPaint)
-        c.save()
-        c.concat(view)
         val W = design.widthMm; val H = design.heightMm
         val s = scale()
-        c.drawRect(1.2f / s * dp(1f), 1.8f / s * dp(1f), W + 2.5f / s * dp(1f), H + 3.5f / s * dp(1f), shadow)
+        // the paper: the whole sheet, or the page itself
+        val (tw, th) = if (onSheet) Renderer.trimMm(design) else Pair(W, H)
+        val left = (width - tw * s) / 2f + panX; val top = (height - th * s) / 2f + panY
+        c.drawRect(left + dp(1.2f), top + dp(1.8f), left + tw * s + dp(2.5f), top + th * s + dp(3.5f), shadow)
         page.color = design.bagColor
-        c.drawRect(0f, 0f, W, H, page)
+        c.drawRect(left, top, left + tw * s, top + th * s, page)
+        c.save()
+        c.concat(view)
         if (showMargins && design.marginMm > 0) {
             margin.strokeWidth = dp(1f) / s
             margin.pathEffect = DashPathEffect(floatArrayOf(dp(5f) / s, dp(4f) / s), 0f)
@@ -161,7 +171,8 @@ class DesignView(ctx: Context) : View(ctx) {
                 val e = dragging
                 if (e != null) {
                     val s = scale()
-                    accDx += dx / s; accDy += dy / s
+                    val v = floatArrayOf(dx, dy); inv.mapVectors(v)   // the sheet may be turned
+                    accDx += v[0]; accDy += v[1]
                     if (abs(accDx) + abs(accDy) > 0.3f) beginEdit()
                     var nx = startCx + accDx; var ny = startCy + accDy
                     // snap the element's visual centre to the page centre

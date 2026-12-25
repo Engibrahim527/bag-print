@@ -42,7 +42,7 @@ object Storage {
 /** Serves exported files to other apps (WhatsApp, Telegram, Drive...). */
 class ShareProvider : ContentProvider() {
     companion object {
-        const val AUTH = "com.ibrahim.bagprint.share"
+        const val AUTH = "com.ibrahim.bagprint.v32.share"
         fun uriFor(f: File): Uri = Uri.parse("content://$AUTH/" + Uri.encode(f.name))
         fun mime(name: String) = when (name.substringAfterLast('.').lowercase()) {
             "png" -> "image/png"; "svg" -> "image/svg+xml"; "pdf" -> "application/pdf"; else -> "application/octet-stream"

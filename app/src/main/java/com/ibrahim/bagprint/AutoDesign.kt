@@ -1536,6 +1536,8 @@ object AutoDesign {
                 phonesEl(infoT, oneLine = true)?.let { rows2.add(Row(listOf(it), hero = true, widthCap = 0.94f, maxGrow = 6f)) }
                 addressEl(infoT * 0.85f)?.let { rows2.add(Row(listOf(it), hero = true, widthCap = 0.94f, maxGrow = 6f, gapBefore = 0.6f)) }
                 if (rows2.isNotEmpty()) stackIn(infoPage, rows2, tz, gap * 0.5f, 0, fill = 0.92f)
+                // icons widen a line after it is fitted: nothing may pass the safe area
+                infoPage.filter { it is TextEl }.forEach { val w = bb(it).width(); if (w > tz.width()) { it.scaleBy(tz.width() / w); it.invalidate(); moveCentre(it, tz.centerX(), bb(it).centerY()) } }
             }
             val top = z1.top
             val rows = ArrayList<Row>()
@@ -1547,8 +1549,23 @@ object AutoDesign {
         return d
     }
 
-    /** A small picture of all pages, stacked, for choosing between designs. */
+    /** Two sheets laid out like the print shop's own files: the big name above the logo; the description and contacts on sheet 2. */
+    fun printShop(info: Info, seed: Int): Design {
+        val d = generate(info, seed)
+        val first = d.pages[0]
+        val logo = first.firstOrNull { it is LogoEl }
+        val font = nameFonts[info.typeIndex.coerceIn(0, nameFonts.size - 1)].let { it[Math.floorMod(seed / LAYOUTS, it.size)] }
+        first.clear()
+        first.add(TextEl().apply { text = d.name; fontId = font; weight = 800; sizeMm = d.widthMm * 0.12f; name = "اسم البراند"; cx = d.widthMm / 2f })
+        logo?.let { it.cx = d.widthMm / 2f; it.cy = d.pageH(0); it.invalidate(); first.add(it) }
+        d.onPage(0) { Layout.fillPage(d) }
+        d.pages[0].forEach { it.color = Color.BLACK; it.invalidate() }
+        return d
+    }
+
+    /** A small picture of all pages, for choosing between designs. */
     fun thumbnail(d: Design, maxPx: Int): Bitmap {
+        if (d.pages.size > 1) return Exporter.sheets(d, maxPx)
         val n = d.pages.size
         val gapH = d.faceHMm * 0.03f
         val totalH = d.faceHMm + (n - 1) * gapH

@@ -967,6 +967,17 @@ object Layout {
         for (e in second) if (e is TextEl && e.name == "الوصف" && e.decoration == 0) { e.decoration = 3; e.invalidate() }
     }
 
+    /** Lays an existing two-page design out like the print shop's files: a description left on sheet 1 moves to sheet 2. */
+    fun likePrintShop(d: Design) {
+        if (d.pages.size < 2) return
+        val desc = d.pages[0].filter { it is TextEl && it.name == "الوصف" }
+        d.pages[0].removeAll(desc.toSet())
+        desc.forEach { it.cy = -1000f; it.invalidate() }
+        d.pages[1].addAll(0, desc)
+        likePrintShop(d.pages[0], d.pages[1])
+        arrangeAll(d)
+    }
+
     /** Puts face 2 back under face 1 on a single face. */
     fun mergeFaces(d: Design) {
         if (d.pages.size < 2) return

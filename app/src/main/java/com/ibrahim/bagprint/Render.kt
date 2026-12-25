@@ -156,20 +156,20 @@ object Renderer {
         return Pair(tw + 2 * o.bleedMm + 2 * marks, th + 2 * o.bleedMm + 2 * marks)
     }
 
+    /** Two pages: turns the current part a quarter so its top faces the sheet's left edge, centred on the sheet. */
+    fun sheetMatrix(d: Design): Matrix {
+        val (tw, th) = trimMm(d)
+        val pw = d.widthMm; val ph = d.heightMm
+        return Matrix().apply { setValues(floatArrayOf(0f, 1f, (tw - ph) / 2f, -1f, 0f, (th - pw) / 2f + pw, 0f, 0f, 1f)) }
+    }
+
     /** Matrix from design millimetres to output page millimetres (bleed offset, mirror). */
     fun pageMatrix(d: Design, o: ExportOptions, forPdf: Boolean): Matrix {
         val marks = if (forPdf && o.cropMarks) 10f else 0f
         val off = o.bleedMm + marks
         val m = Matrix()
         if (o.mirror) { m.setScale(-1f, 1f); m.postTranslate(d.widthMm, 0f) }
-        if (d.pages.size > 1) {
-            // turn the part a quarter so its top faces the sheet's left edge, and centre it on the sheet
-            val (tw, th) = trimMm(d)
-            val pw = d.widthMm; val ph = d.heightMm
-            val r = Matrix()
-            r.setValues(floatArrayOf(0f, 1f, (tw - ph) / 2f, -1f, 0f, (th - pw) / 2f + pw, 0f, 0f, 1f))
-            m.postConcat(r)
-        }
+        if (d.pages.size > 1) m.postConcat(sheetMatrix(d))
         m.postTranslate(off, off)
         return m
     }
@@ -359,12 +359,35 @@ object Exporter {
 
     /** Small preview image for the saved-designs list. */
     fun thumbnail(d: Design, maxPx: Int): Bitmap = d.onPage(0) {
+        if (d.pages.size > 1) return sheets(d, maxPx, 1)
         val s = maxPx / maxOf(d.widthMm, d.heightMm)
         val b = Bitmap.createBitmap((d.widthMm * s).toInt().coerceAtLeast(1), (d.heightMm * s).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
         val c = Canvas(b)
         c.drawColor(d.bagColor)
         c.scale(s, s)
         Renderer.drawPage(c, d.pages[0], true)
+        return b
+    }
+
+    /** The first [count] sheets of a two-page design as they print, side by side (sheet 1 on the right). */
+    fun sheets(d: Design, maxPx: Int, count: Int = d.pages.size): Bitmap {
+        val (tw, th) = Renderer.trimMm(d)
+        val gap = if (count > 1) tw * 0.05f else 0f
+        val totalW = tw * count + gap * (count - 1)
+        val s = maxPx / maxOf(totalW, th)
+        val b = Bitmap.createBitmap((totalW * s).toInt().coerceAtLeast(1), (th * s).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+        val c = Canvas(b)
+        if (count > 1) c.drawColor(0xFF90A4AE.toInt())
+        val bg = Paint().apply { color = d.bagColor }
+        c.scale(s, s)
+        for (pi in 0 until count) d.onPage(pi) {
+            c.save()
+            c.translate((count - 1 - pi) * (tw + gap), 0f)
+            c.drawRect(0f, 0f, tw, th, bg)
+            c.concat(Renderer.sheetMatrix(d))
+            Renderer.drawPage(c, d.pages[pi], true)
+            c.restore()
+        }
         return b
     }
 

@@ -140,7 +140,7 @@ class MainActivity : Activity() {
         if (design.pages.size > 1) design.pages.indices.forEach { i ->
             val on = i == design.page
             faceBar.addView(Button(this).apply {
-                text = if (i == 0) "الصفحة 1 (أعلى)" else "الصفحة 2 (أسفل)"; isAllCaps = false; textSize = 13f
+                text = "الورقة ${i + 1}"; isAllCaps = false; textSize = 13f; setPadding(0, 0, 0, 0)
                 setTextColor(if (on) Color.WHITE else Theme.primaryDark)
                 background = roundBg(if (on) Theme.primary else Color.WHITE, dp(16f))
                 minHeight = dpi(32f); minimumHeight = dpi(32f)
@@ -148,7 +148,7 @@ class MainActivity : Activity() {
             }, LinearLayout.LayoutParams(0, dpi(34f), 1f).apply { setMargins(dpi(4f), dpi(2f), dpi(4f), dpi(2f)) })
         }
         faceBar.addView(Button(this).apply {
-            text = "👁 معاينة على العلاكة"; isAllCaps = false; textSize = 13f
+            text = "👁 معاينة العلاكة"; isAllCaps = false; textSize = 13f; setPadding(0, 0, 0, 0)
             setTextColor(Color.BLACK); setTypeface(typeface, Typeface.BOLD)
             background = roundBg(Theme.accent, dp(16f))
             minHeight = dpi(32f); minimumHeight = dpi(32f)
@@ -255,7 +255,7 @@ class MainActivity : Activity() {
         p.edit("اسم التصميم (يُستخدم كاسم للملفات)", { design.name }, { design.name = it }, false) { noteChange() }
         p.header("مقاس الطباعة")
         p.note("المقاس الحالي: عرض ${fmt(design.faceW / 10f)} × ارتفاع ${fmt(design.faceH / 10f)} سم" +
-            if (design.pages.size > 1) "\nالصفحة 1: ${fmt(design.widthMm / 10f)} × ${fmt(design.pageH(0) / 10f)} سم • الصفحة 2: ${fmt(design.widthMm / 10f)} × ${fmt(design.pageH(1) / 10f)} سم" else "")
+            if (design.pages.size > 1) "\nورقتان، كل ورقة ${fmt(minOf(design.faceW, design.faceH) / 10f)} × ${fmt(maxOf(design.faceW, design.faceH) / 10f)} سم" else "")
         p.buttons(*Sizes.bags.map { s -> s.label to {
             val a = minOf(s.wCm, s.hCm) * 10f; val b = maxOf(s.wCm, s.hCm) * 10f
             resizePage(a, b)
@@ -266,7 +266,7 @@ class MainActivity : Activity() {
         if (design.pages.size == 1) p.buttons("↻ تدوير الصفحة (طولي/عرضي)" to { resizePage(design.heightMm, design.widthMm); refreshPanel() }, perRow = 1)
 
         p.header("عدد الصفحات")
-        p.choice("", listOf("صفحة واحدة (بالطول)", "صفحتان (بالعرض)"), { if (design.pages.size > 1) 1 else 0 }, { i ->
+        p.choice("", listOf("صفحة واحدة (بالطول)", "ورقتان (من اليسار لليمين)"), { if (design.pages.size > 1) 1 else 0 }, { i ->
             noteChange()
             val fw = minOf(design.faceW, design.faceH); val fh = maxOf(design.faceW, design.faceH)
             // two pages: page 1 is the top part of the bag's face, page 2 the bottom part; each file is a sheet of the bag's size
@@ -276,11 +276,12 @@ class MainActivity : Activity() {
             orientForFaces()
         }) { changed(null); refreshFaces(); refreshChips(); refreshPanel() }
         if (design.pages.size > 1) {
-            p.note("مع صفحتين: الصفحة 1 الجزء العلوي من التصميم على الكيس (اللوكو والاسم وجملة تحت اللوكو إذا تريد)، والصفحة 2 الجزء السفلي (العنوان وأرقام التواصل). كل صفحة تطلع بملف ورقته بمقاس الكيس (مثلاً 20 × 25)، والتصميم عليها من اليسار لليمين مثل ملفات المطبعة.")
-            p.buttons("🔲 املأ الورقتين مثل ملف المطبعة" to { noteChange(); Layout.likePrintShop(design.pages[0], design.pages[1]); Layout.arrangeAll(design); dv.selected = null; dv.invalidate(); changed(null); refreshPanel() }, perRow = 1)
-            p.header("حصة الصفحة الأولى من الوجه")
+            p.note("الورقة 1: الاسم واللوكو. الورقة 2: الوصف والأرقام والعنوان. كل ورقة بمقاس الكيس، والتصميم عليها من اليسار لليمين مثل ملفات المطبعة.")
+            p.check("عرض الورقة كاملة كما تُطبع (ألغِه لقراءة الكتابة بوضعها العادي)", { dv.showSheet }, { dv.showSheet = it }) { dv.resetView() }
+            p.buttons("🔲 املأ الورقتين مثل ملف المطبعة" to { noteChange(); Layout.likePrintShop(design); dv.selected = null; changed(null); refreshChips(); refreshPanel() }, perRow = 1)
+            p.header("حصة الورقة الأولى على الكيس")
             p.buttons("ثلاثة أرباع (الافتراضي)" to { setSplit(0.75f) }, "ثلثين" to { setSplit(2f / 3f) }, "النصف" to { setSplit(0.5f) }, perRow = 3)
-            p.num("الصفحة الأولى", "%", { Math.round(design.split * 100f).toFloat() }, { setSplit(it / 100f) }, 5f, 20f, 85f) { }
+            p.num("الورقة الأولى", "%", { Math.round(design.split * 100f).toFloat() }, { setSplit(it / 100f) }, 5f, 20f, 85f) { }
 
         }
 
@@ -734,7 +735,7 @@ class MainActivity : Activity() {
         p.spinner("المقاس", Sizes.bags.map { it.label }, { Sizes.bags.indexOfFirst { it.wCm == info.wCm && it.hCm == info.hCm }.coerceAtLeast(0) }, { info.wCm = Sizes.bags[it].wCm; info.hCm = Sizes.bags[it].hCm }) {}
         p.num("العرض", "سم", { info.wCm }, { info.wCm = it }, 0.5f, 1f, 300f) {}
         p.num("الارتفاع", "سم", { info.hCm }, { info.hCm = it }, 0.5f, 1f, 300f) {}
-        p.choice("الصفحات", listOf("صفحة واحدة (بالطول)", "صفحتان (بالعرض)"), { if (info.twoPages) 1 else 0 }, { info.twoPages = it == 1 }) {}
+        p.choice("الصفحات", listOf("صفحة واحدة (بالطول)", "ورقتان (من اليسار لليمين)"), { if (info.twoPages) 1 else 0 }, { info.twoPages = it == 1 }) {}
         AlertDialog.Builder(this).setTitle("✨ صمّم لي تلقائياً").setView(ScrollView(this).apply { addView(box) })
             .setPositiveButton("اقترح تصاميم") { _, _ ->
                 if (info.name.isBlank()) { toast("اكتب اسم المحل أولاً"); autoForm(info); return@setPositiveButton }
@@ -758,7 +759,10 @@ class MainActivity : Activity() {
                 val d = try { AutoDesign.generate(info, seed) } catch (t: Throwable) { null }
                 val th = d?.let { try { AutoDesign.thumbnail(it, 420) } catch (t: Throwable) { null } }
                 Triple(seed, d, th)
-            }.filter { it.second != null && it.third != null }
+            }.filter { it.second != null && it.third != null }.toMutableList()
+            // two sheets: the print shop's own layout comes first
+            val shop = if (info.twoPages) try { AutoDesign.printShop(info, startSeed) } catch (t: Throwable) { null } else null
+            if (shop != null) try { made.add(0, Triple(startSeed, shop, AutoDesign.thumbnail(shop, 420))) } catch (_: Throwable) { }
             main.post {
                 if (!dlg.isShowing) return@post
                 grid.removeAllViews()
@@ -771,9 +775,9 @@ class MainActivity : Activity() {
                             background = roundBg(Theme.chipBg, dp(10f)); setPadding(dpi(6f), dpi(6f), dpi(6f), dpi(6f))
                         }
                         cell.addView(android.widget.ImageView(this).apply { setImageBitmap(th); adjustViewBounds = true }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-                        cell.addView(TextView(this).apply { text = AutoDesign.styles[Math.floorMod(seed, AutoDesign.LAYOUTS)]; textSize = 13f; setTextColor(Theme.text); gravity = Gravity.CENTER }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dpi(4f) })
+                        cell.addView(TextView(this).apply { text = if (d === shop) "مثل ملف المطبعة" else AutoDesign.styles[Math.floorMod(seed, AutoDesign.LAYOUTS)]; textSize = 13f; setTextColor(Theme.text); gravity = Gravity.CENTER }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dpi(4f) })
                         cell.addView(Button(this).apply {
-                            text = "اختيار تصميم ${seed + 1}"; isAllCaps = false; textSize = 13f; setTextColor(Color.WHITE)
+                            text = if (d === shop) "اختيار هذا التصميم" else "اختيار تصميم ${seed + 1}"; isAllCaps = false; textSize = 13f; setTextColor(Color.WHITE)
                             background = roundBg(Theme.primary, dp(8f))
                             setOnClickListener {
                                 dlg.dismiss()
@@ -813,7 +817,7 @@ class MainActivity : Activity() {
         sizeRow.addView(hEdit, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         sizeRow.addView(p.label("سم"), LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         p.view(sizeRow)
-        p.choice("الصفحات", listOf("صفحة واحدة (بالطول)", "صفحتان (بالعرض)"), { faces }, { faces = it }) {}
+        p.choice("الصفحات", listOf("صفحة واحدة (بالطول)", "ورقتان (من اليسار لليمين)"), { faces }, { faces = it }) {}
         p.note("يتجهز التصميم بلوكو واسم وخط وأرقام وعنوان، وبعدها تعدّل كل شيء. مع صفحتين: الأولى للوكو والاسم، والثانية لباقي المعلومات.")
         AlertDialog.Builder(this).setTitle("تصميم جديد").setView(ScrollView(this).apply { addView(box) })
             .setPositiveButton("إنشاء") { _, _ ->
